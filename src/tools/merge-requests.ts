@@ -192,6 +192,10 @@ export const mergeRequestTools: Tool[] = [
           type: 'string',
           description: 'Target branch name',
         },
+        target_project_id: {
+          type: 'string',
+          description: 'The target project ID when creating a merge request from a fork to an upstream project',
+        },
         description: {
           type: 'string',
           description: 'Merge request description',

@@ -285,6 +285,7 @@ export interface CreateMergeRequestParams {
   title: string;
   source_branch: string;
   target_branch: string;
+  target_project_id?: string;
   description?: string;
   assignee_ids?: number[];
   reviewer_ids?: number[];

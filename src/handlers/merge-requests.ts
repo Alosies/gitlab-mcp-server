@@ -266,6 +266,10 @@ export class MergeRequestHandlers {
       target_branch: args.target_branch,
     };
 
+    if (args.target_project_id) {
+      requestData.target_project_id = args.target_project_id;
+    }
+
     if (args.description) {
       requestData.description = args.description;
     }
