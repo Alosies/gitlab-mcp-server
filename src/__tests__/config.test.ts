@@ -15,15 +15,21 @@ const mockedResolve = vi.mocked(resolve);
 const mockedJoin = vi.mocked(join);
 const mockedHomedir = vi.mocked(homedir);
 
+// Env vars that ConfigManager reads; cleared per test so the developer's
+// shell (e.g. a real GITLAB_TOKEN) cannot leak into assertions.
+const CONFIG_ENV_PATTERN = /^(GITLAB_|NPM_CONFIG_(TOKEN|BASE_URL)$)/;
+let savedEnv: Record<string, string | undefined> = {};
+
 describe('ConfigManager', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Clear environment variables
-    delete process.env.NPM_CONFIG_TOKEN;
-    delete process.env.GITLAB_BASE_URL;
-    delete process.env.GITLAB_MCP_CONFIG;
-    delete process.env.GITLAB_MCP_PER_PAGE;
-    delete process.env.GITLAB_MCP_PROJECT_SCOPE;
+    savedEnv = {};
+    for (const key of Object.keys(process.env)) {
+      if (CONFIG_ENV_PATTERN.test(key)) {
+        savedEnv[key] = process.env[key];
+        delete process.env[key];
+      }
+    }
     
     // Mock path functions
     mockedResolve.mockImplementation((path: string) => path);
@@ -36,6 +42,10 @@ describe('ConfigManager', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    for (const key of Object.keys(process.env)) {
+      if (CONFIG_ENV_PATTERN.test(key)) delete process.env[key];
+    }
+    Object.assign(process.env, savedEnv);
   });
 
   describe('constructor and config loading', () => {
@@ -253,9 +263,9 @@ describe('ConfigManager', () => {
       });
       
       expect(configManager.getFeatures()).toEqual({
-        enableCaching: true,
-        enableMetrics: true,
-        strictScoping: false
+        enableCaching: true, // from file
+        enableMetrics: false, // from file
+        strictScoping: true // from default
       });
     });
   });

@@ -53,6 +53,11 @@ export const DEFAULT_CONFIG: GitLabMCPConfig = {
   },
 };
 
+function envBool(value: string | undefined): boolean | undefined {
+  if (value === undefined || value === '') return undefined;
+  return value === 'true';
+}
+
 export class ConfigManager {
   private config: GitLabMCPConfig;
   
@@ -164,9 +169,10 @@ export class ConfigManager {
         projectScope: (process.env.GITLAB_MCP_PROJECT_SCOPE as any) || undefined,
       },
       features: {
-        enableCaching: process.env.GITLAB_MCP_ENABLE_CACHING === 'true',
-        enableMetrics: process.env.GITLAB_MCP_ENABLE_METRICS === 'true',
-        strictScoping: process.env.GITLAB_MCP_STRICT_SCOPING !== 'false', // default true
+        // Only override file/default values when the env var is actually set
+        enableCaching: envBool(process.env.GITLAB_MCP_ENABLE_CACHING),
+        enableMetrics: envBool(process.env.GITLAB_MCP_ENABLE_METRICS),
+        strictScoping: envBool(process.env.GITLAB_MCP_STRICT_SCOPING),
       },
     };
   }
