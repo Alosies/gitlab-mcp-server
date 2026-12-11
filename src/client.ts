@@ -9,8 +9,10 @@ import type { GitLabConfig } from './types.js';
  */
 export class GitLabClient {
   private axios: AxiosInstance;
+  private graphqlUrl: string;
 
   constructor(config: GitLabConfig) {
+    this.graphqlUrl = `${config.baseUrl.replace(/\/+$/, '')}/api/graphql`;
     this.axios = axios.create({
       baseURL: `${config.baseUrl}/api/v4`,
       headers: {
@@ -86,5 +88,30 @@ export class GitLabClient {
       },
     });
     return response.data;
+  }
+
+  /**
+   * Execute a GraphQL query/mutation against the GitLab GraphQL API.
+   * Throws if the response carries top-level GraphQL errors.
+   */
+  async graphql<T = any>(query: string, variables?: Record<string, unknown>): Promise<T> {
+    let response;
+    try {
+      response = await this.axios.post(this.graphqlUrl, { query, variables });
+    } catch (error: any) {
+      const gqlErrors = error?.response?.data?.errors;
+      if (Array.isArray(gqlErrors) && gqlErrors.length > 0) {
+        throw new Error(`GraphQL error: ${gqlErrors.map((e: any) => e?.message ?? String(e)).join('; ')}`);
+      }
+      throw error;
+    }
+    const body = response.data ?? {};
+    if (Array.isArray(body.errors) && body.errors.length > 0) {
+      throw new Error(`GraphQL error: ${body.errors.map((e: any) => e?.message ?? String(e)).join('; ')}`);
+    }
+    if (body.data === undefined || body.data === null) {
+      throw new Error('GraphQL error: response contained no data');
+    }
+    return body.data as T;
   }
 }

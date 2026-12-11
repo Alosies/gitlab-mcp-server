@@ -26,6 +26,7 @@ import type {
   GetMRApprovalsParams,
   ApproveMRParams,
   UnapproveMRParams,
+  MergeMergeRequestParams, ListMRDraftNotesParams, CreateMRDraftNoteParams, DeleteMRDraftNoteParams, SubmitMRReviewParams, ListMRReviewersParams, RerequestMRReviewParams,
   GitLabMergeRequest,
 } from "../types.js";
 
@@ -893,5 +894,242 @@ export class MergeRequestHandlers {
         },
       ],
     };
+  }
+
+  private mrPath(projectId: string, iid: number): string {
+    return `/projects/${encodeURIComponent(projectId)}/merge_requests/${iid}`;
+  }
+
+  private textResult(data: unknown) {
+    return {
+      content: [
+        {
+          type: "text",
+          text: typeof data === "string" ? data : JSON.stringify(data, null, 2),
+        },
+      ],
+    };
+  }
+
+  async mergeMergeRequest(args: MergeMergeRequestParams) {
+    const requestData: Record<string, unknown> = {};
+    const passthrough = [
+      "merge_commit_message",
+      "squash_commit_message",
+      "squash",
+      "should_remove_source_branch",
+      "sha",
+    ] as const;
+    for (const key of passthrough) {
+      if (args[key] !== undefined) requestData[key] = args[key];
+    }
+    if (args.auto_merge !== undefined) {
+      requestData.auto_merge = args.auto_merge;
+      // GitLab < 17.11 only reads merge_when_pipeline_succeeds; without it an
+      // auto-merge request would merge immediately on those versions.
+      requestData.merge_when_pipeline_succeeds = args.auto_merge;
+    }
+
+    const data = await this.client.put(
+      `${this.mrPath(args.project_id, args.merge_request_iid)}/merge`,
+      requestData
+    );
+    return this.textResult(data);
+  }
+
+  async listMRDraftNotes(args: ListMRDraftNotesParams) {
+    const data = await this.client.get(
+      `${this.mrPath(args.project_id, args.merge_request_iid)}/draft_notes`
+    );
+    return this.textResult(data);
+  }
+
+  async createMRDraftNote(args: CreateMRDraftNoteParams) {
+    const requestData: Record<string, unknown> = { note: args.note };
+    for (const key of [
+      "in_reply_to_discussion_id",
+      "commit_id",
+      "resolve_discussion",
+    ] as const) {
+      if (args[key] !== undefined) requestData[key] = args[key];
+    }
+    if (args.position) {
+      requestData.position = {
+        ...args.position,
+        position_type: args.position.position_type || "text",
+      };
+    }
+    const data = await this.client.post(
+      `${this.mrPath(args.project_id, args.merge_request_iid)}/draft_notes`,
+      requestData
+    );
+    return this.textResult(data);
+  }
+
+  async deleteMRDraftNote(args: DeleteMRDraftNoteParams) {
+    await this.client.delete(
+      `${this.mrPath(args.project_id, args.merge_request_iid)}/draft_notes/${
+        args.draft_note_id
+      }`
+    );
+    return this.textResult(
+      `Draft note ${args.draft_note_id} deleted from merge request !${args.merge_request_iid}.`
+    );
+  }
+
+  async submitMRReview(args: SubmitMRReviewParams) {
+    if (
+      args.reviewer_state !== undefined &&
+      args.reviewer_state !== "requested_changes" &&
+      args.reviewer_state !== "reviewed"
+    ) {
+      throw new Error(
+        `Invalid reviewer_state "${args.reviewer_state}". Use "requested_changes" or "reviewed".`
+      );
+    }
+    const requestData: Record<string, unknown> = {};
+    for (const key of ["reviewer_state", "note", "internal"] as const) {
+      if (args[key] !== undefined) requestData[key] = args[key];
+    }
+
+    const base = this.mrPath(args.project_id, args.merge_request_iid);
+    // Returns 204 No Content on success
+    await this.client.post(`${base}/draft_notes/bulk_publish`, requestData);
+
+    // Verify what state actually resulted (GitLab may downgrade or ignore it)
+    let actualState: string | null = null;
+    let verifyNote: string | undefined;
+    let unpublished: number | null = null;
+    try {
+      const remaining = await this.client.get(`${base}/draft_notes`);
+      if (Array.isArray(remaining)) unpublished = remaining.length;
+    } catch {
+      /* best effort */
+    }
+    try {
+      const me = await this.client.get(`/user`);
+      if (me?.id === undefined || me?.id === null) {
+        throw new Error("could not determine current user");
+      }
+      let mine: any;
+      let page: string | undefined = "1";
+      for (let i = 0; page && i < 50 && !mine; i++) {
+        const { data, headers } = await this.client.getWithHeaders(
+          `${base}/reviewers?per_page=100&page=${page}`
+        );
+        if (Array.isArray(data)) {
+          mine = data.find((r: any) => r?.user?.id === me.id);
+        }
+        page = headers?.["x-next-page"] || undefined;
+      }
+      if (mine) {
+        actualState = mine.state ?? null;
+      } else {
+        verifyNote =
+          "You are not a reviewer on this merge request, so no reviewer state was recorded.";
+      }
+    } catch (e) {
+      verifyNote = `Could not verify reviewer state (it may not have been applied): ${
+        e instanceof Error ? e.message : String(e)
+      }`;
+    }
+
+    return this.textResult({
+      published: unpublished === null ? true : unpublished === 0,
+      ...(unpublished !== null &&
+        unpublished > 0 && {
+          unpublished_draft_notes: unpublished,
+          publish_warning: `${unpublished} draft note(s) were not published (possibly failed validation). Use list_mr_draft_notes to inspect.`,
+        }),
+      requested_reviewer_state: args.reviewer_state ?? null,
+      actual_reviewer_state: actualState,
+      ...(args.reviewer_state &&
+        actualState &&
+        actualState !== args.reviewer_state && {
+          warning: `Requested "${args.reviewer_state}" but your reviewer state is "${actualState}". Your GitLab version or permissions may not support this.`,
+        }),
+      ...(verifyNote && { note: verifyNote }),
+    });
+  }
+
+  async listMRReviewers(args: ListMRReviewersParams) {
+    const params = new URLSearchParams();
+    if (args.page !== undefined) params.append("page", String(args.page));
+    if (args.per_page !== undefined)
+      params.append("per_page", String(args.per_page));
+    const qs = params.toString();
+    const { data, headers } = await this.client.getWithHeaders(
+      `${this.mrPath(args.project_id, args.merge_request_iid)}/reviewers${
+        qs ? `?${qs}` : ""
+      }`
+    );
+    const nextPage = headers?.["x-next-page"];
+    return this.textResult({
+      reviewers: data,
+      pagination: {
+        page: headers?.["x-page"] ? Number(headers["x-page"]) : args.page ?? 1,
+        next_page: nextPage ? Number(nextPage) : null,
+        total: headers?.["x-total"] ? Number(headers["x-total"]) : undefined,
+      },
+    });
+  }
+
+  async rerequestMRReview(args: RerequestMRReviewParams) {
+    const hasId = args.user_id !== undefined && args.user_id !== null;
+    const hasName = typeof args.username === "string" && args.username !== "";
+    if (hasId === hasName) {
+      throw new Error("Provide exactly one of user_id or username.");
+    }
+
+    let userId: number;
+    if (hasId) {
+      if (!Number.isInteger(args.user_id) || (args.user_id as number) <= 0) {
+        throw new Error("user_id must be a positive integer.");
+      }
+      userId = args.user_id as number;
+    } else {
+      const users = await this.client.get(
+        `/users?username=${encodeURIComponent(args.username as string)}`
+      );
+      if (!Array.isArray(users) || users.length === 0) {
+        throw new Error(`User "${args.username}" not found.`);
+      }
+      userId = users[0].id;
+    }
+
+    // GraphQL needs the full project path, not a numeric ID
+    let projectPath = String(args.project_id);
+    try {
+      projectPath = decodeURIComponent(projectPath);
+    } catch {
+      /* keep as-is */
+    }
+    if (/^\d+$/.test(projectPath)) {
+      const project = await this.client.get(`/projects/${projectPath}`);
+      projectPath = project.path_with_namespace;
+    }
+
+    const mutation = `mutation($projectPath: ID!, $iid: String!, $userId: UserID!) {
+  mergeRequestReviewerRereview(input: { projectPath: $projectPath, iid: $iid, userId: $userId }) {
+    errors
+  }
+}`;
+    const data = await this.client.graphql(mutation, {
+      projectPath,
+      iid: String(args.merge_request_iid),
+      userId: `gid://gitlab/User/${userId}`,
+    });
+    const payload = data?.mergeRequestReviewerRereview;
+    if (!payload) {
+      throw new Error(
+        "Re-request review failed: merge request not found or you lack permission."
+      );
+    }
+    if (Array.isArray(payload.errors) && payload.errors.length > 0) {
+      throw new Error(`Re-request review failed: ${payload.errors.join("; ")}`);
+    }
+    return this.textResult(
+      `Review re-requested from user ${userId} on ${projectPath}!${args.merge_request_iid}.`
+    );
   }
 }

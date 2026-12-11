@@ -87,4 +87,33 @@ describe('GitLabClient', () => {
     const axiosInstance = client.getAxios();
     expect(axiosInstance).toBe(mockAxiosInstance);
   });
+
+  describe('graphql', () => {
+    it('posts to /api/graphql, stripping trailing slashes and keeping subpaths', async () => {
+      mockedAxios.create.mockReturnValue(mockAxiosInstance);
+      const c2 = new GitLabClient({ baseUrl: 'https://host.example.com/gitlab/', token: 't' });
+      mockAxiosInstance.post.mockResolvedValue({ data: { data: { ok: 1 } } });
+      const out = await c2.graphql('query { ok }', { a: 1 });
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith('https://host.example.com/gitlab/api/graphql', {
+        query: 'query { ok }',
+        variables: { a: 1 },
+      });
+      expect(out).toEqual({ ok: 1 });
+    });
+
+    it('throws on top-level GraphQL errors in a 200 response', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: { errors: [{ message: 'boom' }], data: null } });
+      await expect(client.graphql('q')).rejects.toThrow('GraphQL error: boom');
+    });
+
+    it('throws GraphQL errors from non-2xx responses', async () => {
+      mockAxiosInstance.post.mockRejectedValue({ response: { data: { errors: [{ message: 'unauthorized' }] } } });
+      await expect(client.graphql('q')).rejects.toThrow('GraphQL error: unauthorized');
+    });
+
+    it('throws when data is missing', async () => {
+      mockAxiosInstance.post.mockResolvedValue({ data: {} });
+      await expect(client.graphql('q')).rejects.toThrow('no data');
+    });
+  });
 });

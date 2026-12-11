@@ -860,4 +860,132 @@ export const mergeRequestTools: Tool[] = [
       required: ['project_id', 'merge_request_iid'],
     },
   },
+  {
+    name: 'merge_merge_request',
+    description:
+      'Merge (accept) a merge request, optionally with a custom merge commit message and/or squash. With auto_merge=true the MR is set to merge automatically once the pipeline succeeds; note that if no pipeline/auto-merge strategy applies and the MR is mergeable, GitLab merges immediately. On failure GitLab returns 405 (not mergeable), 409 (sha mismatch) or 422 with a reason.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+        merge_commit_message: { type: 'string', description: 'Custom merge commit message' },
+        squash_commit_message: { type: 'string', description: 'Custom squash commit message (used when squashing)' },
+        squash: { type: 'boolean', description: 'Squash commits into a single commit on merge' },
+        should_remove_source_branch: { type: 'boolean', description: 'Delete the source branch after merging' },
+        sha: { type: 'string', description: 'If set, merge only if the source branch HEAD matches this SHA (recommended to avoid merging unreviewed commits)' },
+        auto_merge: { type: 'boolean', description: 'Merge automatically when the pipeline succeeds. WARNING: merges immediately if no pipeline is running and the MR is mergeable.' },
+      },
+      required: ['project_id', 'merge_request_iid'],
+    },
+  },
+  {
+    name: 'list_mr_draft_notes',
+    description:
+      "List the authenticated user's pending (unpublished) draft review comments on a merge request. These are what submit_mr_review will publish.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+      },
+      required: ['project_id', 'merge_request_iid'],
+    },
+  },
+  {
+    name: 'create_mr_draft_note',
+    description:
+      'Add a pending draft review comment to a merge request (not visible to others until submit_mr_review publishes it). Creating the first draft starts a review, which shows you as "Reviewing" (review_started) if you are a reviewer on the MR.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+        note: { type: 'string', description: 'Comment body (Markdown)' },
+        in_reply_to_discussion_id: { type: 'string', description: 'Discussion ID to reply to' },
+        commit_id: { type: 'string', description: 'SHA of a commit to associate the draft note with' },
+        resolve_discussion: { type: 'boolean', description: 'Resolve the discussion being replied to when published' },
+        position: {
+          type: 'object',
+          description:
+            'Position for an inline diff comment. Required: base_sha, start_sha, head_sha, old_path, new_path. Use new_line for added lines, old_line for removed lines, both for unchanged context lines.',
+          properties: {
+            base_sha: { type: 'string', description: 'Base commit SHA' },
+            start_sha: { type: 'string', description: 'Start commit SHA' },
+            head_sha: { type: 'string', description: 'HEAD commit SHA of the source branch' },
+            old_path: { type: 'string', description: 'File path before the change' },
+            new_path: { type: 'string', description: 'File path after the change' },
+            position_type: { type: 'string', enum: ['text'], default: 'text' },
+            old_line: { type: 'number', description: 'Line in old version' },
+            new_line: { type: 'number', description: 'Line in new version' },
+          },
+          required: ['base_sha', 'start_sha', 'head_sha', 'old_path', 'new_path'],
+        },
+      },
+      required: ['project_id', 'merge_request_iid', 'note'],
+    },
+  },
+  {
+    name: 'delete_mr_draft_note',
+    description: 'Delete one of your pending draft review comments on a merge request.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+        draft_note_id: { type: 'number', description: 'ID of the draft note' },
+      },
+      required: ['project_id', 'merge_request_iid', 'draft_note_id'],
+    },
+  },
+  {
+    name: 'submit_mr_review',
+    description:
+      'Submit your review: publishes ALL your pending draft comments on the MR and optionally sets your reviewer state to "requested_changes" (Changes requested) or "reviewed". Does not approve; use approve_mr for that. GitLab may downgrade requested_changes to reviewed if you lack permission; the result reports your actual state afterwards. Requires a recent GitLab version (reviewer_state/note on bulk publish).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+        reviewer_state: {
+          type: 'string',
+          enum: ['requested_changes', 'reviewed'],
+          description: 'Review state to set after publishing',
+        },
+        note: { type: 'string', description: 'Optional review summary comment' },
+        internal: { type: 'boolean', description: 'Make the summary comment internal' },
+      },
+      required: ['project_id', 'merge_request_iid'],
+    },
+  },
+  {
+    name: 'list_mr_reviewers',
+    description:
+      'List reviewers of a merge request with their review state (e.g. unreviewed, review_started, reviewed, requested_changes, approved). Note: user.state is the account state, not the review state.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+        page: { type: 'number', description: 'Page number (default 1)' },
+        per_page: { type: 'number', description: 'Results per page (default 20, max 100)' },
+      },
+      required: ['project_id', 'merge_request_iid'],
+    },
+  },
+  {
+    name: 'rerequest_mr_review',
+    description:
+      'Re-request a review from an existing reviewer of the merge request (uses GitLab GraphQL). Resets their review state, removes their existing approval and notifies them. Provide exactly one of user_id or username. Requires a token with api scope.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or path' },
+        merge_request_iid: { type: 'number', description: 'Merge request internal ID' },
+        user_id: { type: 'number', description: 'Reviewer user ID' },
+        username: { type: 'string', description: 'Reviewer username' },
+      },
+      required: ['project_id', 'merge_request_iid'],
+    },
+  },
 ];

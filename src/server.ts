@@ -71,6 +71,7 @@ import type {
   GetMRApprovalsParams,
   ApproveMRParams,
   UnapproveMRParams,
+  MergeMergeRequestParams, ListMRDraftNotesParams, CreateMRDraftNoteParams, DeleteMRDraftNoteParams, SubmitMRReviewParams, ListMRReviewersParams, RerequestMRReviewParams,
   ListProjectBranchesParams,
   GetProjectCommitsParams,
   GetCommitParams,
@@ -332,6 +333,34 @@ export class GitLabMCPServer implements IGitLabMCPServer {
             return await this.mergeRequestHandlers.unapproveMR(
               args as unknown as UnapproveMRParams
             );
+          case "merge_merge_request":
+            return await this.mergeRequestHandlers.mergeMergeRequest(
+              args as unknown as MergeMergeRequestParams
+            );
+          case "list_mr_draft_notes":
+            return await this.mergeRequestHandlers.listMRDraftNotes(
+              args as unknown as ListMRDraftNotesParams
+            );
+          case "create_mr_draft_note":
+            return await this.mergeRequestHandlers.createMRDraftNote(
+              args as unknown as CreateMRDraftNoteParams
+            );
+          case "delete_mr_draft_note":
+            return await this.mergeRequestHandlers.deleteMRDraftNote(
+              args as unknown as DeleteMRDraftNoteParams
+            );
+          case "submit_mr_review":
+            return await this.mergeRequestHandlers.submitMRReview(
+              args as unknown as SubmitMRReviewParams
+            );
+          case "list_mr_reviewers":
+            return await this.mergeRequestHandlers.listMRReviewers(
+              args as unknown as ListMRReviewersParams
+            );
+          case "rerequest_mr_review":
+            return await this.mergeRequestHandlers.rerequestMRReview(
+              args as unknown as RerequestMRReviewParams
+            );
 
           // User tools
           case "get_user":
@@ -403,8 +432,22 @@ export class GitLabMCPServer implements IGitLabMCPServer {
             throw new Error(`Unknown tool: ${name}`);
         }
       } catch (error) {
-        const errorMessage =
+        let errorMessage =
           error instanceof Error ? error.message : "Unknown error";
+        // Surface GitLab's response body (e.g. why a merge was refused)
+        const respData = (error as any)?.response?.data;
+        if (respData) {
+          const detail =
+            typeof respData === "string"
+              ? respData
+              : respData.message ?? respData.error ?? respData.errors;
+          if (detail) {
+            let text =
+              typeof detail === "string" ? detail : JSON.stringify(detail);
+            if (text.length > 500) text = `${text.slice(0, 500)}...`;
+            errorMessage += ` - ${text}`;
+          }
+        }
         return {
           content: [
             {
@@ -456,8 +499,22 @@ export class GitLabMCPServer implements IGitLabMCPServer {
           ],
         };
       } catch (error) {
-        const errorMessage =
+        let errorMessage =
           error instanceof Error ? error.message : "Unknown error";
+        // Surface GitLab's response body (e.g. why a merge was refused)
+        const respData = (error as any)?.response?.data;
+        if (respData) {
+          const detail =
+            typeof respData === "string"
+              ? respData
+              : respData.message ?? respData.error ?? respData.errors;
+          if (detail) {
+            let text =
+              typeof detail === "string" ? detail : JSON.stringify(detail);
+            if (text.length > 500) text = `${text.slice(0, 500)}...`;
+            errorMessage += ` - ${text}`;
+          }
+        }
         this.log("error", "Failed to read resource", { uri, error: errorMessage });
         throw new Error(`Failed to read resource: ${errorMessage}`);
       }
@@ -486,8 +543,22 @@ export class GitLabMCPServer implements IGitLabMCPServer {
           messages: result.messages,
         };
       } catch (error) {
-        const errorMessage =
+        let errorMessage =
           error instanceof Error ? error.message : "Unknown error";
+        // Surface GitLab's response body (e.g. why a merge was refused)
+        const respData = (error as any)?.response?.data;
+        if (respData) {
+          const detail =
+            typeof respData === "string"
+              ? respData
+              : respData.message ?? respData.error ?? respData.errors;
+          if (detail) {
+            let text =
+              typeof detail === "string" ? detail : JSON.stringify(detail);
+            if (text.length > 500) text = `${text.slice(0, 500)}...`;
+            errorMessage += ` - ${text}`;
+          }
+        }
         this.log("error", "Failed to get prompt", { name, error: errorMessage });
         throw new Error(`Failed to get prompt: ${errorMessage}`);
       }

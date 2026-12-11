@@ -663,3 +663,71 @@ export interface MCPResponse {
 export interface IGitLabMCPServer {
   run(): Promise<void>;
 }
+// Merge / review workflow parameter types
+
+export interface MergeMergeRequestParams {
+  project_id: string;
+  merge_request_iid: number;
+  merge_commit_message?: string;
+  squash_commit_message?: string;
+  squash?: boolean;
+  should_remove_source_branch?: boolean;
+  sha?: string;
+  auto_merge?: boolean;
+}
+
+export interface MRDraftNotePosition {
+  base_sha: string;
+  start_sha: string;
+  head_sha: string;
+  old_path: string;
+  new_path: string;
+  position_type?: 'text';
+  old_line?: number;
+  new_line?: number;
+}
+
+export interface ListMRDraftNotesParams {
+  project_id: string;
+  merge_request_iid: number;
+}
+
+export interface CreateMRDraftNoteParams {
+  project_id: string;
+  merge_request_iid: number;
+  note: string;
+  in_reply_to_discussion_id?: string;
+  commit_id?: string;
+  resolve_discussion?: boolean;
+  position?: MRDraftNotePosition;
+}
+
+export interface DeleteMRDraftNoteParams {
+  project_id: string;
+  merge_request_iid: number;
+  draft_note_id: number;
+}
+
+export type MRReviewerSubmitState = 'requested_changes' | 'reviewed';
+
+export interface SubmitMRReviewParams {
+  project_id: string;
+  merge_request_iid: number;
+  reviewer_state?: MRReviewerSubmitState;
+  note?: string;
+  internal?: boolean;
+}
+
+export interface ListMRReviewersParams {
+  project_id: string;
+  merge_request_iid: number;
+  page?: number;
+  per_page?: number;
+}
+
+export interface RerequestMRReviewParams {
+  project_id: string;
+  merge_request_iid: number;
+  user_id?: number;
+  username?: string;
+}
